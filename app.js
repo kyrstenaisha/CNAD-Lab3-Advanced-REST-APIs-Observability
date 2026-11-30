@@ -1,39 +1,31 @@
-// Load environment variables from .env into process.env (12-Factor App: Config)
 const express = require('express');
 const dotenv = require('dotenv');
-const requestLogger = require('./middleware/logger');
-const productRoutes = require('./routes/products');
+const productRoutes = require('./routes/products'); // Modular product routes (Exercise 1)
+const requestLogger = require('./middleware/logger'); // Correlation ID & request logging middleware (Exercise 3)
 
+// Load environment variables from .env into process.env (12-Factor App: Config)
 dotenv.config();
 
 const app = express();
-
-// 2. Essential Middleware 
-app.use(express.json());    // Required for POST/PUT to work 
-app.use(requestLogger);     // Required for Observability (Correlation IDs) 
-
-// Use PORT from .env (3001 in Lab 2 to avoid colliding with user-service on 3000)
+// Default to port 3002 for this Lab 3 service instance (overridden if PORT is set in .env)
 const port = process.env.PORT || 3002;
 
-// Middleware to parse incoming JSON payloads into req.body
+// Parse incoming JSON request bodies into req.body (required for POST/PUT)
 app.use(express.json());
 
+// Register observability middleware before routes so every request gets a Request ID and log entry
+app.use(requestLogger);
+
+// Mount modular product CRUD routes under /api/products
 app.use('/api/products', productRoutes);
 
-// Health Check endpoint for orchestrators/load balancers to verify service liveness
-app.get('/health', (req, res) => {
-  res.status(200).json({
-    status: 'UP',
-    service: process.env.SERVICE_NAME
-  });
+// Centralized error-handling middleware (placed AFTER all routes)
+app.use((err, req, res, next) => {
+  console.error(err.stack);
+  res.status(500).json({ message: 'Internal Server Error' });
 });
 
-// Start the HTTP server on the configured port
+// Start the microservice HTTP server
 app.listen(port, () => {
   console.log(`${process.env.SERVICE_NAME} running on http://localhost:${port}`);
 });
-
-app.use((err, req, res, next) => { 
-    console.error(err.stack); 
-    res.status(500).json({ message: 'Internal Server Error' }); 
-}); 

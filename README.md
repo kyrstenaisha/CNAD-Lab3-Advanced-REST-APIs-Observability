@@ -1,111 +1,79 @@
-# ET0745 Cloud Native Applications — Lab 2 Cheatsheet
-**Lab 2: Building REST APIs, Security and Configuration (`product-service`)**
+# ET0745 Cloud Native Applications — Lab 3 Cheatsheet
+**Lab 3: Advanced REST APIs & Observability (`product-service`)**
 
-Quick-reference cheatsheet for setting up `product-service`, managing ports and `.env` secrets, validating and securing REST endpoints, pushing to GitHub, and answering Lab 2 theory questions.
+Quick-reference cheatsheet for refactoring routes with `express.Router()`, completing full CRUD (`GET`, `POST`, `PUT`, `DELETE`), adding Correlation ID tracing middleware, using Git feature branches, testing with Postman on port `3002`, and answering Lab 3 theory questions.
 
 ---
 
-## 1. Environment, Setup & Git Commands
+## 1. Folder Structure, Git Branching & Postman Commands
 
-| Command | Purpose / What It Does |
+| Command / Path | Purpose / What It Does |
 | :--- | :--- |
-| `mkdir product-service && cd product-service` | Creates a separate directory for `product-service` (polyrepo-style isolation) and enters it. |
-| `npm init -y` | Initializes a Node.js project and generates a default `package.json` (`-y` skips interactive prompts). |
-| `npm install express dotenv` | Installs **Express** (web/API framework) and **dotenv** (loads `.env` variables into `process.env`) and logs them in `package.json`. |
-| `code .` | Opens the current project directory in VS Code. |
-| `node app.js` | Starts the Node.js runtime and executes the `product-service` entry point (`app.js`). |
-| `git --version` | Checks whether Git is installed and displays the installed version. |
-| `sudo apt update` | Refreshes the local Ubuntu/Debian package index before installing software. |
-| `sudo apt install git -y` | Installs Git non-interactively (`-y`) on Ubuntu/Debian. |
-| `git config --global user.name "Your Name"` | Configures the author name attached to your Git commits globally. |
-| `git config --global user.email "your.email@example.com"` | Configures the author email attached to your Git commits globally. |
-| `git init` | Initializes a new local Git repository in the current folder. |
-| `git add .` | Stages all changes (respecting `.gitignore`) for the next commit. |
-| `git commit -m "Initial commit for Product Service"` | Saves a snapshot ("commit") of staged changes to local Git history with a message. |
-| `sudo apt install gh` | Installs the GitHub CLI (`gh`) tool. |
-| `gh auth login` | Authenticates your local CLI session with your GitHub account. |
-| `git remote add origin https://github.com/YOUR_USERNAME/product-service.git` | Adds the remote GitHub repository URL under the name `origin`. |
-| `git push -u origin master` | Pushes local commits to the remote `master` branch (or `main` if using `main`) and sets upstream tracking. |
+| `routes/products.js` | Houses product data and CRUD route handlers (`GET`, `POST`, `PUT`, `DELETE`) using `express.Router()`. |
+| `middleware/logger.js` | Generates a UUID `requestId` (`crypto.randomUUID()`), logs request details, attaches `req.requestId`, and sets the `X-Request-Id` response header. |
+| `git checkout -b feature/product-crud` | Creates a new branch with the `feature/` prefix and switches to it so `master`/`main` stays isolated. |
+| `git add .` | Stages all changes (respecting `.gitignore`) for commit. |
+| `git commit -m "Refactored routes and added PUT/DELETE"` | Saves a commit snapshot on the current branch. |
+| `git push -u origin feature/product-crud` | Pushes the `feature/product-crud` branch to GitHub (`origin`) and sets upstream tracking. |
+| `git checkout master` | Switches back to the `master` branch (or `main` depending on repo default). |
+| `git merge feature/product-crud` | Merges changes from `feature/product-crud` into the current branch (`master`/`main`). |
+| `git push origin master` | Pushes the updated `master` branch to GitHub. |
+| `sudo snap install postman` | Installs the Postman API client via Snap on Ubuntu. |
+| `postman` | Launches Postman (choose *"Continue without an account"* and *"Open Lightweight API Client"* if not signing in). |
 
 ---
 
-## 2. Externalizing Configuration & Version Control
+## 2. CRUD & Observability Endpoints (`http://localhost:3002`)
 
-Never hardcode ports, API keys, or secrets in source code; inject them via environment variables and exclude `.env` and `node_modules/` from Git.
-
-### `.env`
-```env
-PORT=3001
-SERVICE_NAME=product-service-v1
-API_SECRET=my-secret-key-123
-```
-
-### `.gitignore`
-```gitignore
-node_modules/
-.env
-```
-
----
-
-## 3. Testing Endpoints with `curl`
-
-| Command / Flag | Purpose / What It Does |
+| Method & Endpoint | Purpose / Status Codes |
 | :--- | :--- |
-| `curl http://localhost:3001/api/products` | Sends a `GET` request to list all products in the in-memory catalog. |
-| `curl http://localhost:3001/api/products/99` | Sends a `GET` request for a non-existent product ID (`99`), returning `404 Not Found`. |
-| `-X POST` | Explicitly sets the HTTP request method to `POST` (default in `curl` is `GET`). |
-| `-H "Content-Type: application/json"` | Adds a request header telling Express to parse the payload as JSON (`express.json()`). |
-| `-H "x-api-key: my-secret-key-123"` | Sends the API key header checked by `checkApiKey` middleware (`403 Forbidden` if missing/invalid). |
-| `-d '{...}'` | Attaches the JSON data payload in the HTTP request body. |
+| `GET /api/products` | Returns all products as JSON (`200 OK`). |
+| `GET /api/products/:id` | Returns a single product by ID (`200 OK`), or `404 Not Found` if missing. |
+| `POST /api/products` | Creates a product from JSON body (`201 Created`), or `400 Bad Request` if `name` or `price` is missing. |
+| `PUT /api/products/:id` | Updates an existing product (`200 OK`), `404 Not Found` if ID doesn't exist, or `400 Bad Request` on invalid/missing `name`, `price`, or `category`. |
+| `DELETE /api/products/:id` | Deletes a product by ID and returns `204 No Content` (empty body), or `404 Not Found` if ID doesn't exist. |
 
 ```bash
-# 1. List All Products (GET)
-curl http://localhost:3001/api/products
+# 1. GET all products
+curl http://localhost:3002/api/products
 
-# 2. Fetch Single Product — Missing ID (404 Not Found)
-curl http://localhost:3001/api/products/99
-
-# 3. Create Product — Valid Payload Without API Key (403 Forbidden)
-curl -X POST http://localhost:3001/api/products \
+# 2. POST create a product (201 Created)
+curl -X POST http://localhost:3002/api/products \
   -H "Content-Type: application/json" \
-  -d '{"name": "Wireless Mouse", "price": 25.50}'
+  -d '{"name": "Gaming Monitor", "price": 299.00, "category": "Electronics"}'
 
-# 4. Create Product — Missing Required Price (400 Bad Request)
-curl -X POST http://localhost:3001/api/products \
+# 3. PUT update product ID 1 (200 OK)
+curl -X PUT http://localhost:3002/api/products/1 \
   -H "Content-Type: application/json" \
-  -H "x-api-key: my-secret-key-123" \
-  -d '{"name": "Broken Item"}'
+  -d '{"name": "Gaming Monitor", "price": 899.99, "category": "Electronics"}'
 
-# 5. Create Product — Valid Payload With API Key (201 Created)
-curl -X POST http://localhost:3001/api/products \
-  -H "Content-Type: application/json" \
-  -H "x-api-key: my-secret-key-123" \
-  -d '{"name": "Secured Item", "price": 100}'
+# 4. DELETE product ID 1 (204 No Content)
+curl -X DELETE http://localhost:3002/api/products/1
 ```
 
 ---
 
-## 4. Key Concepts & Status Codes
+## 3. Key Concepts & Status Codes
 
 | Concept / Status | What It Means in This Lab |
 | :--- | :--- |
-| `dotenv.config()` | Loads `.env` variables into `process.env` at startup (12-Factor: **Config**). |
-| `process.env.PORT \|\| 3001` | Uses `PORT=3001` from `.env` so `product-service` runs alongside `user-service` (`3000`) locally without port conflicts. |
-| `app.use(express.json())` | Built-in middleware that parses incoming JSON request bodies into `req.body`. |
-| `checkApiKey` Middleware | Route-level middleware guarding `POST /api/products` by checking `req.headers['x-api-key']` against `process.env.API_SECRET`. |
-| In-memory `products` Array | Acts as a mock database of product objects (resets on restart; stateless process). |
-| `201 Created` | Returned when `POST /api/products` passes validation and creates a new product resource. |
-| `400 Bad Request` | Returned when required fields (`name`, `price`) are missing or `price` is not a positive number. |
-| `403 Forbidden` | Returned when `x-api-key` is missing or does not match `process.env.API_SECRET`. |
-| `404 Not Found` | Returned when `GET /api/products/:id` cannot find a product matching the requested ID. |
+| Modularity vs. "God Object" | Splitting routes into `routes/products.js` and middleware into `middleware/logger.js` avoids cramming everything into `app.js`, reducing merge conflicts, cognitive load, and coupling while improving testability. |
+| `express.Router()` | Creates a mini, mountable router instance that can be mounted at `/api/products` in `app.js` and given router-level middleware. |
+| Correlation ID (`X-Request-Id`) | Unique UUID generated per request (`crypto.randomUUID()`) to trace a single request across logs, response headers, and downstream microservices. |
+| Three Pillars of Observability | **Logs** (discrete events like request logs), **Metrics** (numeric measurements like response time), and **Traces** (end-to-end request path via correlation/trace IDs). |
+| Error-Handling Middleware `(err, req, res, next)` | Four-argument Express middleware placed **after** all routes to catch unhandled errors and return `500 Internal Server Error`. |
+| `204 No Content` | Standard HTTP status for a successful `DELETE` (or update) where the server intentionally returns no response body. |
 
 ---
 
-## 5. Exam Theory Checkpoints (Q1–Q2)
+## 4. Exam Theory Checkpoints (Q1–Q6)
 
 | Question | Answer |
 | :--- | :--- |
-| Q1. Why is it critical to use different ports for different services during local development, but (as we will see later) less critical when deploying to Kubernetes containers? | **Local VM vs. Kubernetes networking:** On a single VM/host during local development, services share the same network namespace/IP, so binding two processes to the same port causes a port conflict (`EADDRINUSE`). In Kubernetes, each Pod gets its own IP address and containers run in isolated network namespaces, so multiple services can listen on the same container port (e.g., `3000` or `8080`) and be routed/exposed via Kubernetes Services and Ingress without host-port collisions. |
-| Q2. Why do we return HTTP 400 (Bad Request) for validation errors instead of HTTP 500 (Internal Server Error)? | **Client error vs. server failure:** Validation errors (missing fields, invalid types, non-positive price) happen because the **client** sent invalid input (`4xx` client error -> `400 Bad Request`). `500 Internal Server Error` indicates an unexpected **server/code/infrastructure fault** (`5xx`), and returning `400` tells the client to fix its request rather than treating bad input as a server crash. |
-````[cite: 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+| Q1: How does express. Router() help when working in a team where one person works on "Products" and another works on "Reviews"? | Each developer can work in their own dedicated router module (`routes/products.js` vs. `routes/reviews.js`) with isolated logic and scoped middleware, minimizing merge conflicts on `app.js` and making code ownership and testing clearer. |
+| Q2: What is the difference between PUT and POST? | `POST` typically creates a new resource (often letting the server assign the ID) and is generally non-idempotent, whereas `PUT` replaces/updates a target resource at a known URI (such as `/api/products/:id`) and is intended to be idempotent when repeated with the same payload. |
+| Q3: Why do we need to validate the inputs again in the PUT method? | Clients can send malformed, missing, or invalid update payloads (e.g., empty name, negative/non-numeric price, or missing required fields) even when updating an existing resource; re-validating protects state integrity and prevents bad data from overwriting valid records. |
+| Q4: If you were searching logs in AWS CloudWatch for a specific failed user action, how would the requestId help you? | You can filter/search CloudWatch Logs by that exact `requestId` (`X-Request-Id` / `[ID: ...]`) to pull every log line tied to that single request—even across multiple microservices or concurrent traffic—pinpointing where the failure happened. |
+| Q5: Technically, you can merge your feature branch into main using the command line locally (git merge). However, in professional teams, this is often disabled in favor of a 'Pull Request' (PR) or 'Merge Request' on GitHub. Evaluate the benefits of this restriction. What crucial 'Human Layer' does a Pull Request add that a command-line merge lacks? | PRs enforce **peer code review** ("Human Layer"), catching logic bugs, security issues, and style problems early, sharing knowledge across the team, creating a documented audit trail, and gating merges on automated CI checks and approvals rather than unreviewed local merges. |
+| Q6: Imagine you are testing a secure Order Service. To create an order, you first need to login to get an ID, and then use that ID in the 'Create Order' request. Hardcoding the ID into the second request is tedious and error-prone. Propose a feature in Postman that allows you to automate this data flow so that running the 'Login' request automatically prepares the 'Create Order' request without manual copying and pasting? | Use **Postman Scripts** (Post-response/Tests script on the Login request) together with **Environment or Collection Variables** (`pm.environment.set(...)` / `pm.collectionVariables.set(...)`) to extract the returned ID from the Login response JSON and reference `{{variableName}}` automatically in the Create Order request. |
+````[cite: 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38]
